@@ -2,34 +2,26 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus, Settings as SettingsIcon, FileText, Send, Check, X, Trash2,
   AlertCircle, RefreshCw, Copy, Truck, Package, Users, Gauge,
-  ChevronRight, Database, Loader2
+  ChevronRight, Database, Loader2, UserCheck
 } from 'lucide-react';
 
-// ---------- storage helpers (browser localStorage) ----------
+// ---------- storage ----------
 const KEYS = {
   settings: 'scaleTicket.settings',
   customers: 'scaleTicket.customers',
   products: 'scaleTicket.products',
+  operators: 'scaleTicket.operators',
   tickets: 'scaleTicket.tickets',
 };
 
 function loadJSON(key, fallback) {
-  try {
-    const v = localStorage.getItem(key);
-    return v ? JSON.parse(v) : fallback;
-  } catch {
-    return fallback;
-  }
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+  catch { return fallback; }
 }
 function saveJSON(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (e) {
-    // localStorage might be disabled/sandboxed — silently skip
-  }
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
 }
 
-// ---------- defaults ----------
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbyj1Req6QBGdg1185dwByU9AaoQ2qgVBUIxx1ZALTj0gqdvGqPZ-a2N3GxAfezVvcLmZw/exec';
 
 const DEFAULT_SETTINGS = {
@@ -39,55 +31,16 @@ const DEFAULT_SETTINGS = {
   yardName: '',
 };
 
-// ---------- Apps Script user pastes into their Sheet ----------
-const APPS_SCRIPT_CODE = `function doPost(e) {
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    let sheet = ss.getSheetByName('Tickets');
-    if (!sheet) sheet = ss.insertSheet('Tickets');
-
-    if (sheet.getLastRow() === 0) {
-      sheet.appendRow([
-        'Ticket #', 'Date', 'Customer', 'Truck Unit #', 'Product',
-        'Weight (kg)', 'Rate ($/tonne)', 'Total', 'Notes', 'Yard'
-      ]);
-      sheet.getRange('A1:J1').setFontWeight('bold');
-    }
-
-    const d = JSON.parse(e.postData.contents);
-    sheet.appendRow([
-      d.ticketNumber, d.date, d.customer, d.truckUnit, d.product,
-      Number(d.weight) || 0,
-      Number(d.rate) || 0,
-      Number(d.total) || 0,
-      d.notes || '',
-      d.yardName || ''
-    ]);
-
-    return ContentService
-      .createTextOutput(JSON.stringify({ success: true }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ success: false, error: String(err) }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-}`;
-
 async function sendToSheet(url, payload) {
   const res = await fetch(url, {
     method: 'POST',
-    // Apps Script expects text/plain to avoid CORS preflight; it still parses JSON
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(payload),
     redirect: 'follow',
   });
   const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error('Bad response from sheet: ' + text.slice(0, 100));
-  }
+  try { return JSON.parse(text); }
+  catch { throw new Error('Bad response from sheet: ' + text.slice(0, 100)); }
 }
 
 const cls = (...a) => a.filter(Boolean).join(' ');
@@ -100,9 +53,7 @@ function Field({ label, children, hint, span = 1 }) {
     'text-stone-500';
   return (
     <label className={cls('flex flex-col gap-1.5', spanCls)}>
-      <span className="text-[10px] uppercase tracking-[0.12em] text-stone-400 font-medium">
-        {label}
-      </span>
+      <span className="text-[10px] uppercase tracking-[0.12em] text-stone-400 font-medium">{label}</span>
       {children}
       {hint && <span className={cls('text-[11px]', hintColor)}>{hint}</span>}
     </label>
@@ -110,31 +61,19 @@ function Field({ label, children, hint, span = 1 }) {
 }
 
 function Input({ className = '', mono = false, ...p }) {
-  return (
-    <input
-      {...p}
-      className={cls(
-        'bg-stone-900 border border-stone-700 rounded px-3 py-2.5 text-stone-100',
-        'focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30',
-        'placeholder:text-stone-600 transition-colors',
-        mono && 'font-mono tabular-nums',
-        className
-      )}
-    />
-  );
+  return <input {...p} className={cls(
+    'bg-stone-900 border border-stone-700 rounded px-3 py-2.5 text-stone-100',
+    'focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30',
+    'placeholder:text-stone-600 transition-colors',
+    mono && 'font-mono tabular-nums', className
+  )} />;
 }
 
 function Select({ className = '', ...p }) {
-  return (
-    <select
-      {...p}
-      className={cls(
-        'bg-stone-900 border border-stone-700 rounded px-3 py-2.5 text-stone-100',
-        'focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30',
-        className
-      )}
-    />
-  );
+  return <select {...p} className={cls(
+    'bg-stone-900 border border-stone-700 rounded px-3 py-2.5 text-stone-100',
+    'focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30', className
+  )} />;
 }
 
 function Btn({ variant = 'primary', className = '', children, ...p }) {
@@ -143,16 +82,10 @@ function Btn({ variant = 'primary', className = '', children, ...p }) {
     ghost: 'bg-stone-800 hover:bg-stone-700 text-stone-100 border border-stone-700',
     danger: 'bg-stone-800 hover:bg-red-950 text-red-300 border border-stone-700 hover:border-red-900',
   };
-  return (
-    <button
-      {...p}
-      className={cls(
-        'px-4 py-2.5 rounded text-sm transition-colors flex items-center justify-center gap-2',
-        'disabled:opacity-40 disabled:cursor-not-allowed',
-        styles[variant], className
-      )}
-    >{children}</button>
-  );
+  return <button {...p} className={cls(
+    'px-4 py-2.5 rounded text-sm transition-colors flex items-center justify-center gap-2',
+    'disabled:opacity-40 disabled:cursor-not-allowed', styles[variant], className
+  )}>{children}</button>;
 }
 
 function Badge({ tone = 'neutral', children }) {
@@ -162,11 +95,7 @@ function Badge({ tone = 'neutral', children }) {
     warn: 'bg-amber-950/60 text-amber-300 border-amber-900',
     err: 'bg-red-950/60 text-red-300 border-red-900',
   };
-  return (
-    <span className={cls('px-2 py-0.5 rounded text-[10px] uppercase tracking-wider border font-mono', tones[tone])}>
-      {children}
-    </span>
-  );
+  return <span className={cls('px-2 py-0.5 rounded text-[10px] uppercase tracking-wider border font-mono', tones[tone])}>{children}</span>;
 }
 
 // ============================================================
@@ -179,6 +108,7 @@ export default function App() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
+  const [operators, setOperators] = useState([]);
   const [tickets, setTickets] = useState([]);
 
   const [toast, setToast] = useState(null);
@@ -191,21 +121,16 @@ export default function App() {
 
   useEffect(() => {
     const saved = loadJSON(KEYS.settings, DEFAULT_SETTINGS);
-    const loadedSettings = {
-      ...DEFAULT_SETTINGS,
-      ...saved,
-      // Always use the hardcoded URL — this overrides any saved value from earlier sessions
-      webhookUrl: DEFAULT_WEBHOOK_URL,
-    };
+    const loadedSettings = { ...DEFAULT_SETTINGS, ...saved, webhookUrl: DEFAULT_WEBHOOK_URL };
     setSettings(loadedSettings);
     saveJSON(KEYS.settings, loadedSettings);
     setCustomers(loadJSON(KEYS.customers, []));
     setProducts(loadJSON(KEYS.products, []));
+    setOperators(loadJSON(KEYS.operators, []));
     setTickets(loadJSON(KEYS.tickets, []));
     setLoading(false);
 
     if (loadedSettings.webhookUrl) {
-      // Fetch next ticket number AND the shared customer/product lists
       sendToSheet(loadedSettings.webhookUrl, { action: 'nextNumber' })
         .then(r => {
           if (r && typeof r.next === 'number' && r.next > loadedSettings.nextTicketNumber) {
@@ -213,8 +138,7 @@ export default function App() {
             setSettings(updated);
             saveJSON(KEYS.settings, updated);
           }
-        })
-        .catch(() => { /* offline is fine */ });
+        }).catch(() => {});
 
       sendToSheet(loadedSettings.webhookUrl, { action: 'getLists' })
         .then(r => {
@@ -223,27 +147,33 @@ export default function App() {
             saveJSON(KEYS.customers, r.customers || []);
             setProducts(r.products || []);
             saveJSON(KEYS.products, r.products || []);
+            setOperators(r.operators || []);
+            saveJSON(KEYS.operators, r.operators || []);
           }
-        })
-        .catch(() => { /* offline — use cached localStorage */ });
+        }).catch(() => {});
     }
   }, []);
 
   const persistSettings = (s) => { setSettings(s); saveJSON(KEYS.settings, s); };
   const persistCustomers = (c) => {
-    setCustomers(c);
-    saveJSON(KEYS.customers, c);
+    setCustomers(c); saveJSON(KEYS.customers, c);
     if (settings.webhookUrl) {
       sendToSheet(settings.webhookUrl, { action: 'saveCustomers', customers: c })
-        .catch(() => showToast('Customer list saved locally — sheet unreachable', 'warn'));
+        .catch(() => showToast('Customers saved locally — sheet unreachable', 'warn'));
     }
   };
   const persistProducts = (p) => {
-    setProducts(p);
-    saveJSON(KEYS.products, p);
+    setProducts(p); saveJSON(KEYS.products, p);
     if (settings.webhookUrl) {
       sendToSheet(settings.webhookUrl, { action: 'saveProducts', products: p })
-        .catch(() => showToast('Product list saved locally — sheet unreachable', 'warn'));
+        .catch(() => showToast('Products saved locally — sheet unreachable', 'warn'));
+    }
+  };
+  const persistOperators = (o) => {
+    setOperators(o); saveJSON(KEYS.operators, o);
+    if (settings.webhookUrl) {
+      sendToSheet(settings.webhookUrl, { action: 'saveOperators', operators: o })
+        .catch(() => showToast('Operators saved locally — sheet unreachable', 'warn'));
     }
   };
   const persistTickets = (t) => { setTickets(t); saveJSON(KEYS.tickets, t); };
@@ -253,10 +183,8 @@ export default function App() {
       ...ticket,
       id: `t_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       savedAt: new Date().toISOString(),
-      synced: false,
-      syncError: null,
+      synced: false, syncError: null,
     };
-
     const updated = [finalTicket, ...tickets];
     persistTickets(updated);
 
@@ -264,28 +192,19 @@ export default function App() {
       try {
         const result = await sendToSheet(settings.webhookUrl, { ...finalTicket, yardName: settings.yardName });
         if (result && result.success === false) {
-          // Server rejected it (e.g. duplicate)
-          const msg = result.message || result.error || 'Rejected by sheet';
+          const msg = result.message || result.error || 'Rejected';
           persistTickets(updated.map(t => t.id === finalTicket.id ? { ...t, syncError: msg } : t));
           showToast(msg, 'err');
-          return { ok: false, error: msg };
+          return;
         }
         persistTickets(updated.map(t => t.id === finalTicket.id ? { ...t, synced: true } : t));
-        // Only advance the ticket counter after a successful send
         persistSettings({ ...settings, nextTicketNumber: Number(ticket.ticketNumber) + 1 });
         showToast(`Ticket #${finalTicket.ticketNumber} saved and sent`, 'ok');
-        return { ok: true };
       } catch (err) {
         persistTickets(updated.map(t => t.id === finalTicket.id ? { ...t, syncError: String(err.message || err) } : t));
-        // Still advance the counter — network failure shouldn't make us re-use a number
         persistSettings({ ...settings, nextTicketNumber: Number(ticket.ticketNumber) + 1 });
         showToast(`Ticket #${finalTicket.ticketNumber} saved locally — sync failed`, 'warn');
-        return { ok: true, warn: true };
       }
-    } else {
-      persistSettings({ ...settings, nextTicketNumber: Number(ticket.ticketNumber) + 1 });
-      showToast(`Ticket #${finalTicket.ticketNumber} saved locally — no webhook set`, 'warn');
-      return { ok: true, warn: true };
     }
   };
 
@@ -293,34 +212,28 @@ export default function App() {
     const t = tickets.find(x => x.id === id);
     if (!t || !settings.webhookUrl) return;
     try {
-      const result = await sendToSheet(settings.webhookUrl, { ...t, yardName: settings.yardName });
-      if (result && result.success === false) {
-        const msg = result.message || result.error || 'Rejected by sheet';
-        persistTickets(tickets.map(x => x.id === id ? { ...x, syncError: msg } : x));
-        showToast(msg, 'err');
+      const r = await sendToSheet(settings.webhookUrl, { ...t, yardName: settings.yardName });
+      if (r && r.success === false) {
+        persistTickets(tickets.map(x => x.id === id ? { ...x, syncError: r.message || r.error } : x));
+        showToast(r.message || r.error, 'err');
         return;
       }
       persistTickets(tickets.map(x => x.id === id ? { ...x, synced: true, syncError: null } : x));
       showToast(`Ticket #${t.ticketNumber} synced`, 'ok');
-    } catch {
-      showToast(`Still can't reach sheet`, 'err');
-    }
+    } catch { showToast(`Still can't reach sheet`, 'err'); }
   };
 
   const retryAll = async () => {
-    const pending = tickets.filter(t => !t.synced);
-    for (const t of pending) await retrySync(t.id);
+    for (const t of tickets.filter(t => !t.synced)) await retrySync(t.id);
   };
 
   const deleteTicket = (id) => persistTickets(tickets.filter(t => t.id !== id));
   const pendingCount = tickets.filter(t => !t.synced).length;
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-stone-950 text-stone-400 flex items-center justify-center font-mono text-sm">
-        <Loader2 className="animate-spin mr-2" size={16} /> loading…
-      </div>
-    );
+    return <div className="min-h-screen bg-stone-950 text-stone-400 flex items-center justify-center font-mono text-sm">
+      <Loader2 className="animate-spin mr-2" size={16} /> loading…
+    </div>;
   }
 
   return (
@@ -338,77 +251,57 @@ export default function App() {
             </div>
             <div>
               <div className="text-[10px] uppercase tracking-[0.2em] text-stone-500">Weighbridge</div>
-              <div className="text-lg font-semibold leading-tight">
-                {settings.yardName || 'Scale Tickets'}
-              </div>
+              <div className="text-lg font-semibold leading-tight">{settings.yardName || 'Scale Tickets'}</div>
             </div>
           </div>
           <div className="flex items-center gap-1 sm:gap-2">
             <NavTab active={view === 'entry'} onClick={() => setView('entry')} icon={<Plus size={16} />}>New</NavTab>
-            <NavTab active={view === 'history'} onClick={() => setView('history')} icon={<FileText size={16} />} badge={pendingCount}>
-              History
-            </NavTab>
-            <NavTab active={view === 'settings'} onClick={() => setView('settings')} icon={<SettingsIcon size={16} />}>
-              Setup
-            </NavTab>
+            <NavTab active={view === 'history'} onClick={() => setView('history')} icon={<FileText size={16} />} badge={pendingCount}>History</NavTab>
+            <NavTab active={view === 'settings'} onClick={() => setView('settings')} icon={<SettingsIcon size={16} />}>Setup</NavTab>
           </div>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24">
         {view === 'entry' && (
-          <EntryView
-            settings={settings}
+          <EntryView settings={settings}
             customers={customers} setCustomers={persistCustomers}
             products={products} setProducts={persistProducts}
-            onSave={saveTicket}
-          />
+            operators={operators} setOperators={persistOperators}
+            onSave={saveTicket} />
         )}
         {view === 'history' && (
-          <HistoryView
-            tickets={tickets} settings={settings}
-            onRetry={retrySync} onRetryAll={retryAll} onDelete={deleteTicket}
-          />
+          <HistoryView tickets={tickets} settings={settings}
+            onRetry={retrySync} onRetryAll={retryAll} onDelete={deleteTicket} />
         )}
         {view === 'settings' && (
-          <SettingsView
-            settings={settings} setSettings={persistSettings}
+          <SettingsView settings={settings} setSettings={persistSettings}
             customers={customers} setCustomers={persistCustomers}
             products={products} setProducts={persistProducts}
+            operators={operators} setOperators={persistOperators}
             onTestSync={async () => {
               try {
                 const r = await sendToSheet(settings.webhookUrl, {
                   ticketNumber: 'TEST', date: new Date().toISOString(),
-                  customer: 'TEST', truckUnit: 'TEST', product: 'TEST',
-                  weight: 0, rate: 0, total: 0,
-                  notes: 'Test from app', yardName: settings.yardName,
+                  customer: 'TEST', truckUnit: 'TEST', operator: 'TEST', product: 'TEST',
+                  weight: 0, rate: 0, total: 0, hauling: false, haulRate: 0,
+                  notes: 'Test', yardName: settings.yardName,
                 });
-                if (r && r.success === false) {
-                  showToast('Test failed: ' + (r.message || r.error), 'err');
-                } else {
-                  showToast('Test sent — check your sheet', 'ok');
-                }
-              } catch (e) {
-                showToast('Test failed: ' + e.message, 'err');
-              }
+                if (r && r.success === false) showToast('Test failed: ' + (r.message || r.error), 'err');
+                else showToast('Test sent', 'ok');
+              } catch (e) { showToast('Test failed: ' + e.message, 'err'); }
             }}
             onRefreshLists={async () => {
               try {
                 const r = await sendToSheet(settings.webhookUrl, { action: 'getLists' });
                 if (r && r.success) {
-                  setCustomers(r.customers || []);
-                  saveJSON(KEYS.customers, r.customers || []);
-                  setProducts(r.products || []);
-                  saveJSON(KEYS.products, r.products || []);
-                  showToast(`Refreshed: ${r.customers.length} customers, ${r.products.length} products`, 'ok');
-                } else {
-                  showToast('Refresh failed', 'err');
-                }
-              } catch (e) {
-                showToast('Refresh failed: ' + e.message, 'err');
-              }
-            }}
-          />
+                  setCustomers(r.customers || []); saveJSON(KEYS.customers, r.customers || []);
+                  setProducts(r.products || []); saveJSON(KEYS.products, r.products || []);
+                  setOperators(r.operators || []); saveJSON(KEYS.operators, r.operators || []);
+                  showToast(`Refreshed: ${r.customers.length} customers, ${r.products.length} products, ${r.operators.length} operators`, 'ok');
+                } else showToast('Refresh failed', 'err');
+              } catch (e) { showToast('Refresh failed: ' + e.message, 'err'); }
+            }} />
         )}
       </main>
 
@@ -433,31 +326,25 @@ export default function App() {
 }
 
 function NavTab({ active, onClick, icon, children, badge }) {
-  return (
-    <button
-      onClick={onClick}
-      className={cls(
-        'relative px-3 sm:px-4 py-2 rounded text-sm flex items-center gap-2 transition-colors',
-        active ? 'bg-stone-800 text-amber-400' : 'text-stone-400 hover:text-stone-100 hover:bg-stone-900'
-      )}
-    >
-      {icon}
-      <span className="hidden sm:inline">{children}</span>
-      {badge > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-amber-500 text-stone-950 text-[10px] font-bold flex items-center justify-center px-1">
-          {badge}
-        </span>
-      )}
-    </button>
-  );
+  return <button onClick={onClick} className={cls(
+    'relative px-3 sm:px-4 py-2 rounded text-sm flex items-center gap-2 transition-colors',
+    active ? 'bg-stone-800 text-amber-400' : 'text-stone-400 hover:text-stone-100 hover:bg-stone-900'
+  )}>
+    {icon}<span className="hidden sm:inline">{children}</span>
+    {badge > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-amber-500 text-stone-950 text-[10px] font-bold flex items-center justify-center px-1">{badge}</span>}
+  </button>;
 }
 
-function EntryView({ settings, customers, setCustomers, products, setProducts, onSave }) {
+// ============================================================
+//                        ENTRY VIEW
+// ============================================================
+function EntryView({ settings, customers, setCustomers, products, setProducts, operators, setOperators, onSave }) {
   const [form, setForm] = useState(() => ({
     ticketNumber: String(settings.nextTicketNumber),
     date: nowLocal(),
-    customer: '', truckUnit: '', product: '',
+    customer: '', truckUnit: '', operator: '', product: '',
     weight: '', rate: '', notes: '',
+    hauling: false, haulRate: '',
   }));
   const [dupeCheck, setDupeCheck] = useState({ status: 'idle', message: '' });
 
@@ -465,6 +352,7 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
     setForm(f => ({ ...f, ticketNumber: String(settings.nextTicketNumber) }));
   }, [settings.nextTicketNumber]);
 
+  // Auto-fill product rate
   useEffect(() => {
     if (!form.product) return;
     const prod = products.find(p => p.name === form.product);
@@ -472,7 +360,17 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
     // eslint-disable-next-line
   }, [form.product]);
 
-  // Debounced duplicate check against the sheet
+  // Auto-fill customer haul rate when customer changes (don't overwrite manual edits)
+  useEffect(() => {
+    if (!form.customer) return;
+    const cust = customers.find(c => c.name === form.customer);
+    if (cust && !form.haulRate) {
+      setForm(f => ({ ...f, haulRate: String(cust.haulRate || 0) }));
+    }
+    // eslint-disable-next-line
+  }, [form.customer]);
+
+  // Live duplicate check
   useEffect(() => {
     if (!settings.webhookUrl || !form.ticketNumber) {
       setDupeCheck({ status: 'idle', message: '' });
@@ -481,43 +379,40 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
     setDupeCheck({ status: 'checking', message: '' });
     const handle = setTimeout(async () => {
       try {
-        const r = await sendToSheet(settings.webhookUrl, {
-          action: 'check',
-          ticketNumber: form.ticketNumber,
-        });
-        if (r && r.exists) {
-          setDupeCheck({ status: 'duplicate', message: `Ticket #${form.ticketNumber} already in sheet` });
-        } else {
-          setDupeCheck({ status: 'ok', message: '' });
-        }
-      } catch {
-        setDupeCheck({ status: 'idle', message: '' }); // offline — skip
-      }
+        const r = await sendToSheet(settings.webhookUrl, { action: 'check', ticketNumber: form.ticketNumber });
+        if (r && r.exists) setDupeCheck({ status: 'duplicate', message: `Ticket #${form.ticketNumber} already in sheet` });
+        else setDupeCheck({ status: 'ok', message: '' });
+      } catch { setDupeCheck({ status: 'idle', message: '' }); }
     }, 500);
     return () => clearTimeout(handle);
   }, [form.ticketNumber, settings.webhookUrl]);
 
   const weight = Number(form.weight) || 0;
   const rate = Number(form.rate) || 0;
-  const total = useMemo(() => (weight / 1000) * rate, [weight, rate]);
-  const canSave = form.ticketNumber && form.customer && form.product && weight > 0 && dupeCheck.status !== 'duplicate';
+  const haulRate = Number(form.haulRate) || 0;
+  const tonnes = weight / 1000;
+  const productTotal = tonnes * rate;
+  const haulTotal = form.hauling ? tonnes * haulRate : 0;
+  const total = productTotal + haulTotal;
+  const canSave = form.ticketNumber && form.customer && form.operator && form.product && weight > 0 && dupeCheck.status !== 'duplicate';
 
   const submit = async (e) => {
     e.preventDefault();
     if (!canSave) return;
-    await onSave({ ...form, weight, rate, total });
+    await onSave({ ...form, weight, rate, haulRate, total });
     setForm({
       ticketNumber: String(Number(form.ticketNumber) + 1),
       date: nowLocal(),
-      customer: '', truckUnit: '', product: '',
+      customer: '', truckUnit: '', operator: form.operator, product: '',
       weight: '', rate: '', notes: '',
+      hauling: false, haulRate: '',
     });
   };
 
   const addCustomer = () => {
     const name = prompt('New customer name:');
     if (!name) return;
-    setCustomers([...customers, { id: Date.now(), name: name.trim() }]);
+    setCustomers([...customers, { id: Date.now(), name: name.trim(), haulRate: 0 }]);
     setForm(f => ({ ...f, customer: name.trim() }));
   };
   const addProduct = () => {
@@ -527,30 +422,31 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
     setProducts([...products, { id: Date.now(), name: name.trim(), defaultRate: Number(rateStr) || 0 }]);
     setForm(f => ({ ...f, product: name.trim() }));
   };
+  const addOperator = () => {
+    const name = prompt('New operator name:');
+    if (!name) return;
+    setOperators([...operators, { id: Date.now(), name: name.trim() }]);
+    setForm(f => ({ ...f, operator: name.trim() }));
+  };
 
   return (
     <form onSubmit={submit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <section className="lg:col-span-2 space-y-6">
         <Card title="Ticket" icon={<FileText size={14} />}>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Field
-              label="Ticket #"
-              hint={
-                dupeCheck.status === 'duplicate' ? '⚠ ' + dupeCheck.message :
-                dupeCheck.status === 'checking' ? 'checking…' :
-                dupeCheck.status === 'ok' ? '✓ available' : null
-              }
-            >
-              <Input
-                mono
-                value={form.ticketNumber}
+            <Field label="Ticket #" hint={
+              dupeCheck.status === 'duplicate' ? '⚠ ' + dupeCheck.message :
+              dupeCheck.status === 'checking' ? 'checking…' :
+              dupeCheck.status === 'ok' ? '✓ available' : null
+            }>
+              <Input mono value={form.ticketNumber}
                 onChange={e => setForm({ ...form, ticketNumber: e.target.value })}
                 placeholder="1001"
-                className={dupeCheck.status === 'duplicate' ? 'border-red-700 focus:border-red-500 focus:ring-red-500/30' : ''}
-              />
+                className={dupeCheck.status === 'duplicate' ? 'border-red-700 focus:border-red-500 focus:ring-red-500/30' : ''} />
             </Field>
             <Field label="Date / Time" span={2}>
-              <Input type="datetime-local" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
+              <Input type="datetime-local" value={form.date}
+                onChange={e => setForm({ ...form, date: e.target.value })} />
             </Field>
           </div>
         </Card>
@@ -560,7 +456,7 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
             <Field label="Customer">
               <Select value={form.customer} onChange={e => {
                 if (e.target.value === '__new__') { addCustomer(); return; }
-                setForm({ ...form, customer: e.target.value });
+                setForm({ ...form, customer: e.target.value, haulRate: '' });
               }}>
                 <option value="">— select —</option>
                 {customers.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
@@ -568,9 +464,21 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
               </Select>
             </Field>
             <Field label="Truck Unit #">
-              <Input mono value={form.truckUnit} onChange={e => setForm({ ...form, truckUnit: e.target.value.toUpperCase() })} placeholder="e.g. 412" />
+              <Input mono value={form.truckUnit}
+                onChange={e => setForm({ ...form, truckUnit: e.target.value.toUpperCase() })}
+                placeholder="e.g. 412" />
             </Field>
-            <Field label="Product" span={2}>
+            <Field label="Operator">
+              <Select value={form.operator} onChange={e => {
+                if (e.target.value === '__new__') { addOperator(); return; }
+                setForm({ ...form, operator: e.target.value });
+              }}>
+                <option value="">— select —</option>
+                {operators.map(o => <option key={o.id} value={o.name}>{o.name}</option>)}
+                <option value="__new__">+ add new operator…</option>
+              </Select>
+            </Field>
+            <Field label="Product">
               <Select value={form.product} onChange={e => {
                 if (e.target.value === '__new__') { addProduct(); return; }
                 const p = products.find(x => x.name === e.target.value);
@@ -578,9 +486,7 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
               }}>
                 <option value="">— select —</option>
                 {products.map(p => (
-                  <option key={p.id} value={p.name}>
-                    {p.name} — {settings.currency}{p.defaultRate}/tonne
-                  </option>
+                  <option key={p.id} value={p.name}>{p.name} — {settings.currency}{p.defaultRate}/tonne</option>
                 ))}
                 <option value="__new__">+ add new product…</option>
               </Select>
@@ -597,7 +503,8 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
         </Card>
 
         <Card title="Notes" icon={<FileText size={14} />}>
-          <Input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Optional — PO #, comments, etc." />
+          <Input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })}
+            placeholder="Optional — PO #, comments, etc." />
         </Card>
       </section>
 
@@ -605,19 +512,52 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
         <div className="lg:sticky lg:top-24 space-y-4">
           <Card title="Billing" icon={<Database size={14} />}>
             <div className="space-y-3">
-              <Field label={`Rate (${settings.currency} / tonne)`}>
+              <Field label={`Product rate (${settings.currency} / tonne)`}>
                 <Input mono type="number" step="0.01" inputMode="decimal"
-                  value={form.rate} onChange={e => setForm({ ...form, rate: e.target.value })} placeholder="0.00" />
+                  value={form.rate} onChange={e => setForm({ ...form, rate: e.target.value })}
+                  placeholder="0.00" />
               </Field>
 
-              <div className="pt-3 border-t border-stone-800">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-stone-400 mb-2">Total</div>
+              {/* Hauling toggle */}
+              <label className="flex items-center gap-3 py-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={form.hauling}
+                  onChange={e => setForm({ ...form, hauling: e.target.checked })}
+                  className="w-4 h-4 accent-amber-500"
+                />
+                <span className="text-sm text-stone-200 font-medium">Add hauling charge</span>
+              </label>
+
+              {form.hauling && (
+                <Field label={`Haul rate (${settings.currency} / tonne)`}>
+                  <Input mono type="number" step="0.01" inputMode="decimal"
+                    value={form.haulRate}
+                    onChange={e => setForm({ ...form, haulRate: e.target.value })}
+                    placeholder="0.00" />
+                </Field>
+              )}
+
+              <div className="pt-3 border-t border-stone-800 space-y-1.5">
+                {weight > 0 && rate > 0 && (
+                  <div className="flex justify-between text-xs text-stone-400 font-mono">
+                    <span>Product</span>
+                    <span>{settings.currency}{productTotal.toFixed(2)}</span>
+                  </div>
+                )}
+                {form.hauling && weight > 0 && haulRate > 0 && (
+                  <div className="flex justify-between text-xs text-stone-400 font-mono">
+                    <span>Hauling</span>
+                    <span>{settings.currency}{haulTotal.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="text-[10px] uppercase tracking-[0.12em] text-stone-400 mt-2">Total</div>
                 <div className="font-mono tabular-nums text-3xl text-amber-400">
                   {settings.currency}{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
-                {weight > 0 && rate > 0 && (
+                {weight > 0 && (
                   <div className="text-[11px] text-stone-500 font-mono mt-1">
-                    {(weight / 1000).toFixed(3)} t × {settings.currency}{rate.toFixed(2)}
+                    {tonnes.toFixed(3)} t
                   </div>
                 )}
               </div>
@@ -629,7 +569,7 @@ function EntryView({ settings, customers, setCustomers, products, setProducts, o
           </Btn>
 
           <div className="text-[11px] text-stone-500 px-1 leading-relaxed">
-            Tickets save locally first. If the sheet is unreachable they'll queue in History.
+            Tickets save locally first. If the sheet is unreachable they queue in History.
           </div>
         </div>
       </aside>
@@ -649,6 +589,9 @@ function Card({ title, icon, children }) {
   );
 }
 
+// ============================================================
+//                       HISTORY VIEW
+// ============================================================
 function HistoryView({ tickets, settings, onRetry, onRetryAll, onDelete }) {
   const pending = tickets.filter(t => !t.synced);
 
@@ -669,8 +612,7 @@ function HistoryView({ tickets, settings, onRetry, onRetryAll, onDelete }) {
 
       {tickets.length === 0 ? (
         <div className="text-center py-20 text-stone-500">
-          <FileText size={32} className="mx-auto mb-3 opacity-40" />
-          No tickets yet.
+          <FileText size={32} className="mx-auto mb-3 opacity-40" />No tickets yet.
         </div>
       ) : (
         <div className="border border-stone-800 rounded-lg overflow-hidden">
@@ -680,7 +622,7 @@ function HistoryView({ tickets, settings, onRetry, onRetryAll, onDelete }) {
                 <tr>
                   <th className="px-4 py-3 text-left">Ticket</th>
                   <th className="px-4 py-3 text-left">Customer</th>
-                  <th className="px-4 py-3 text-left hidden md:table-cell">Unit #</th>
+                  <th className="px-4 py-3 text-left hidden md:table-cell">Operator</th>
                   <th className="px-4 py-3 text-left hidden md:table-cell">Product</th>
                   <th className="px-4 py-3 text-right">Weight</th>
                   <th className="px-4 py-3 text-right">Total</th>
@@ -696,8 +638,10 @@ function HistoryView({ tickets, settings, onRetry, onRetryAll, onDelete }) {
                       <div className="text-[11px] text-stone-500 font-mono">{formatShortDate(t.date)}</div>
                     </td>
                     <td className="px-4 py-3">{t.customer}</td>
-                    <td className="px-4 py-3 font-mono text-stone-300 hidden md:table-cell">{t.truckUnit || t.truckId}</td>
-                    <td className="px-4 py-3 text-stone-300 hidden md:table-cell">{t.product}</td>
+                    <td className="px-4 py-3 text-stone-300 hidden md:table-cell">{t.operator || '—'}</td>
+                    <td className="px-4 py-3 text-stone-300 hidden md:table-cell">
+                      {t.product}{t.hauling && <span className="text-amber-400 ml-1">+haul</span>}
+                    </td>
                     <td className="px-4 py-3 font-mono tabular-nums text-right text-stone-300">
                       {Number(t.weight ?? 0).toLocaleString()} <span className="text-stone-500 text-xs">kg</span>
                     </td>
@@ -713,12 +657,11 @@ function HistoryView({ tickets, settings, onRetry, onRetryAll, onDelete }) {
                       <div className="flex items-center justify-end gap-1">
                         {!t.synced && settings.webhookUrl && (
                           <button onClick={() => onRetry(t.id)}
-                            className="p-1.5 rounded hover:bg-stone-800 text-stone-400 hover:text-amber-400" title="Retry sync">
+                            className="p-1.5 rounded hover:bg-stone-800 text-stone-400 hover:text-amber-400" title="Retry">
                             <RefreshCw size={14} />
                           </button>
                         )}
-                        <button
-                          onClick={() => { if (confirm(`Delete ticket #${t.ticketNumber}?`)) onDelete(t.id); }}
+                        <button onClick={() => { if (confirm(`Delete ticket #${t.ticketNumber}?`)) onDelete(t.id); }}
                           className="p-1.5 rounded hover:bg-stone-800 text-stone-500 hover:text-red-400" title="Delete">
                           <Trash2 size={14} />
                         </button>
@@ -735,69 +678,26 @@ function HistoryView({ tickets, settings, onRetry, onRetryAll, onDelete }) {
   );
 }
 
-function SettingsView({ settings, setSettings, customers, setCustomers, products, setProducts, onTestSync, onRefreshLists }) {
-  const [showScript, setShowScript] = useState(!settings.webhookUrl);
-  const [copied, setCopied] = useState(false);
-
-  const copyScript = async () => {
-    try {
-      await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {}
-  };
-
+// ============================================================
+//                       SETTINGS VIEW
+// ============================================================
+function SettingsView({ settings, setSettings, customers, setCustomers, products, setProducts, operators, setOperators, onTestSync, onRefreshLists }) {
   return (
     <div className="space-y-8">
       <div>
         <h2 className="text-xl font-semibold">Setup</h2>
-        <div className="text-sm text-stone-500 mt-1">One-time connection to your Google Sheet.</div>
+        <div className="text-sm text-stone-500 mt-1">Manage lists and connection.</div>
       </div>
 
-      <Card title="Google Sheet connection" icon={<Database size={14} />}>
-        <div className="space-y-4">
+      <Card title="Connection" icon={<Database size={14} />}>
+        <div className="space-y-3">
           <Field label="Apps Script Web App URL">
-            <Input value={settings.webhookUrl}
-              onChange={e => setSettings({ ...settings, webhookUrl: e.target.value.trim() })}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="font-mono text-xs" />
+            <Input value={settings.webhookUrl} disabled className="font-mono text-xs opacity-60" />
           </Field>
           <div className="flex flex-wrap gap-2">
-            <Btn variant="ghost" onClick={() => setShowScript(s => !s)}>
-              <ChevronRight size={14} className={cls('transition-transform', showScript && 'rotate-90')} />
-              {showScript ? 'Hide' : 'Show'} setup instructions
-            </Btn>
-            {settings.webhookUrl && (
-              <Btn variant="ghost" onClick={onTestSync}><Send size={14} /> Send a test row</Btn>
-            )}
-            {settings.webhookUrl && (
-              <Btn variant="ghost" onClick={onRefreshLists}><RefreshCw size={14} /> Refresh lists from sheet</Btn>
-            )}
+            {settings.webhookUrl && <Btn variant="ghost" onClick={onTestSync}><Send size={14} /> Send a test row</Btn>}
+            {settings.webhookUrl && <Btn variant="ghost" onClick={onRefreshLists}><RefreshCw size={14} /> Refresh lists from sheet</Btn>}
           </div>
-
-          {showScript && (
-            <div className="mt-4 space-y-3 text-sm text-stone-300 leading-relaxed">
-              <ol className="list-decimal list-inside space-y-2 text-stone-400">
-                <li>Open your Google Sheet (or create a new one).</li>
-                <li>Menu: <span className="text-stone-200">Extensions → Apps Script</span>.</li>
-                <li>Delete whatever's there. Paste the code below.</li>
-                <li>Click <span className="text-stone-200">Deploy → New deployment</span>. Type: <span className="text-stone-200">Web app</span>. Execute as: <span className="text-stone-200">Me</span>. Who has access: <span className="text-stone-200">Anyone</span>.</li>
-                <li>Copy the deployment URL (ends in <span className="font-mono">/exec</span>) and paste above.</li>
-              </ol>
-
-              <div className="relative rounded border border-stone-800 bg-stone-950">
-                <button onClick={copyScript}
-                  className="absolute top-2 right-2 px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-xs text-stone-300 flex items-center gap-1">
-                  {copied ? <><Check size={12} /> copied</> : <><Copy size={12} /> copy</>}
-                </button>
-                <pre className="overflow-x-auto text-xs font-mono text-stone-300 p-4 pr-20 leading-relaxed">{APPS_SCRIPT_CODE}</pre>
-              </div>
-
-              <p className="text-xs text-stone-500">
-                The script auto-creates a "Tickets" tab on first send. If you're updating from an older version, delete the existing "Tickets" tab so fresh headers get written, and redeploy (Deploy → Manage deployments → pencil → New version).
-              </p>
-            </div>
-          )}
         </div>
       </Card>
 
@@ -816,15 +716,16 @@ function SettingsView({ settings, setSettings, customers, setCustomers, products
         </div>
       </Card>
 
-      <ListEditor
-        title="Customers" icon={<Users size={14} />}
+      <ListEditor title="Customers" icon={<Users size={14} />}
         items={customers} onChange={setCustomers}
-        schema={[{ key: 'name', label: 'Name', type: 'text', placeholder: 'Acme Contracting' }]}
-        newItem={() => ({ id: Date.now(), name: '' })}
+        schema={[
+          { key: 'name', label: 'Name', type: 'text', placeholder: 'Acme Contracting' },
+          { key: 'haulRate', label: `Haul rate (${settings.currency}/t)`, type: 'number', placeholder: '0' },
+        ]}
+        newItem={() => ({ id: Date.now(), name: '', haulRate: 0 })}
       />
 
-      <ListEditor
-        title="Products & rates" icon={<Package size={14} />}
+      <ListEditor title="Products & rates" icon={<Package size={14} />}
         items={products} onChange={setProducts}
         schema={[
           { key: 'name', label: 'Name', type: 'text', placeholder: 'Crushed stone' },
@@ -832,6 +733,17 @@ function SettingsView({ settings, setSettings, customers, setCustomers, products
         ]}
         newItem={() => ({ id: Date.now(), name: '', defaultRate: 0 })}
       />
+
+      <ListEditor title="Operators" icon={<UserCheck size={14} />}
+        items={operators} onChange={setOperators}
+        schema={[{ key: 'name', label: 'Name', type: 'text', placeholder: 'John Doe' }]}
+        newItem={() => ({ id: Date.now(), name: '' })}
+      />
+
+      <div className="text-[11px] text-stone-500 px-1 leading-relaxed">
+        Customer addresses, emails, and last invoice numbers are managed directly in the Google Sheet's Customers tab.
+        After editing them in the sheet, hit "Refresh lists from sheet" to pull updates.
+      </div>
     </div>
   );
 }
@@ -839,7 +751,8 @@ function SettingsView({ settings, setSettings, customers, setCustomers, products
 function ListEditor({ title, icon, items, onChange, schema, newItem }) {
   const update = (i, key, val) => {
     const next = items.slice();
-    next[i] = { ...next[i], [key]: key === 'defaultRate' ? Number(val) || 0 : val };
+    const isNum = key === 'defaultRate' || key === 'haulRate';
+    next[i] = { ...next[i], [key]: isNum ? Number(val) || 0 : val };
     onChange(next);
   };
   const remove = (i) => onChange(items.filter((_, idx) => idx !== i));
